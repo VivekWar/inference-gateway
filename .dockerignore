@@ -1,0 +1,14 @@
+**
+!go.mod
+!cmd/
+!cmd/gateway/
+!cmd/gateway/*.go
+!cmd/gateway/dashboard.html
+!internal/
+!internal/gateway/
+!internal/gateway/*.go
+!engine/
+!engine/*.py
+!engine/requirements.txt
+**/*_test.go
+engine/test_*.py

@@ -1,0 +1,27 @@
+services:
+  worker:
+    build:
+      context: .
+      target: worker
+    volumes:
+      - type: bind
+        source: ./.models/smollm2
+        target: /app/.models/smollm2
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:11550/stats', timeout=3).read()"]
+      interval: 10s
+      start_period: 30s
+      timeout: 5s
+  gateway:
+    build:
+      context: .
+      target: gateway
+    command: ["-listen", "0.0.0.0:8090", "-workers", "http://worker:11550", "-limit", "4"]
+    depends_on:
+      worker:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8090:8090"

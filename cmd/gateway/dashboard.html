@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inference Gateway · Live monitor</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f6f2;color:#172c27;margin:0;font:15px/1.5 system-ui,sans-serif}main,header{width:min(1120px,92%);margin:auto}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cdd6cf;padding:20px 0}strong{font-weight:650}#health{font-size:13px;color:#14735b}small,label,.kicker{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.055em;color:#526860;text-transform:uppercase}
+h1,h2,p{margin:0}h1{font-size:clamp(27px,4vw,39px);letter-spacing:-.045em}h2{font-size:18px;letter-spacing:-.025em}
+.intro{padding:30px 0 20px}.grid{display:grid;gap:16px;grid-template-columns:1.4fr 1fr;margin-bottom:16px}
+article{background:white;border:1px solid #d9dfda;padding:22px;border-radius:14px;min-width:0}
+.dark{background:#10382f;color:white;border-color:#10382f}.dark small{color:#bfdfd3}
+#rate{font-size:42px;letter-spacing:-.045em}.chart{width:100%;height:130px;display:block;margin-top:10px}
+.track{display:flex;height:12px;background:#e8eeeb;border-radius:4px;overflow:hidden;margin:19px 0}
+#pinned{background:#08755b}#idle{background:#e8ac4e}dl{margin-bottom:0}dl div{display:flex;justify-content:space-between;border-bottom:1px solid #edf0ed;padding:7px 0}dd{font-weight:600;margin:0;font-variant-numeric:tabular-nums}
+button,select,textarea{font:inherit;border-radius:8px;border:1px solid #c9d4ce;background:white;color:inherit;padding:9px 12px}textarea{width:100%;resize:vertical;margin:14px 0 8px}button{cursor:pointer;background:#106c55;color:white;border-color:transparent;font-weight:600}button:disabled{opacity:.55;cursor:wait}button:hover{background:#0e5243}#output{white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;margin-top:16px;border-radius:9px;background:#f4f7f6;min-height:76px}
+#log{color:#546861;font-size:13px;margin-top:8px}footer{padding:3px 0 28px;color:#567066;font-size:13px}a{color:inherit}
+@media(max-width:750px){.grid{grid-template-columns:1fr}article{padding:16px}.intro{padding:18px 0}}
+</style>
+<header><strong>◈ &nbsp; Inference Gateway</strong><span id="health" role="status">Connecting…</span></header>
+<main>
+<div class="row intro"><h1>Live inference</h1><span class="kicker" id="model">SmolLM2 · 135M &nbsp; / &nbsp; CPU</span></div>
+<div class="grid">
+<article class="dark"><div class="row"><small>Generation throughput</small><small id="peak">Peak —</small></div>
+<strong id="rate">—</strong> tokens/s
+<svg class="chart" viewBox="0 0 600 130" preserveAspectRatio="none" role="img" aria-label="Tokens per second over recent samples">
+<path stroke="#406056" d="M0 12H600 M0 66H600 M0 120H600"/>
+<path id="area" fill="#72deb826"/><path id="line" fill="none" stroke="#79ebc3" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
+<div class="row"><small>Last 60 samples</small><small id="total">— tokens</small></div></article>
+<article><div class="row"><h2>KV cache</h2><small id="memory">—</small></div>
+<div class="track"><div id="pinned"></div><div id="idle"></div></div>
+<dl><div><dt>Active pages</dt><dd id="pages">—</dd></div><div><dt>Retained pages</dt><dd id="retained">—</dd></div><div><dt>Prompt tokens reused</dt><dd id="hits">—</dd></div><div><dt>Draft tokens accepted</dt><dd id="drafts">—</dd></div><div><dt>Pages evicted</dt><dd id="evict">—</dd></div></dl></article>
+<article><h2>Send a prompt</h2>
+<form id="test"><textarea id="prompt" aria-label="Prompt" required maxlength="1200" rows="3">Explain in one sentence why the sky looks blue.</textarea>
+<nav><select id="priority" aria-label="Queue priority"><option value="normal">Normal</option><option value="interactive">Interactive</option><option value="batch">Batch</option></select>
+<select id="count" aria-label="Request count"><option value="1">1 request</option><option value="4">4 parallel</option><option value="8">8 parallel</option></select>
+<button id="run">Run inference →</button></nav></form>
+<p id="output">Run the same prompt twice to see prefix reuse.</p><div id="log" role="status"></div></article>
+<article><div class="row"><h2>Request queue</h2><small id="policy">—</small></div>
+<dl><div><dt>Active requests</dt><dd id="active">—</dd></div><div><dt>Interactive / normal / batch</dt><dd id="queues">—</dd></div>
+<div><dt>Completed</dt><dd id="done">—</dd></div><div><dt>Failed / rejected / expired</dt><dd id="errors">—</dd></div>
+<div><dt>Mean decode batch size</dt><dd id="batch">—</dd></div></dl></article>
+</div><footer>Local session · Counters reset on restart · <a href="/status">Gateway status</a> · <a href="/engine-stats">Engine stats</a> · <a href="/metrics">Prometheus</a></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
+let previous,historySamples=Array(60).fill(0);
+async function get(path){const r=await fetch(path,{cache:"no-store"});if(!r.ok)throw Error(r.status);return r.json()}
+async function poll(){
+try{
+const [g,e]=await Promise.all([get('/status'),get('/engine-stats')]), w=g.workers[0], q=g.queued_by_class;
+const now=performance.now(), speed=previous?Math.max(0,(e.tokens-previous.tokens)*1000/(now-previous.time)):0;
+previous={tokens:e.tokens,time:now};historySamples.shift();historySamples.push(speed);
+const peak=Math.max(...historySamples), path=historySamples.map((v,i)=>(i?'L':'M')+(600*i/59)+' '+(120-108*v/Math.max(1,peak))).join(' ');
+el('line').setAttribute('d',path);el('area').setAttribute('d',path+' L600 120 L0 120 Z');
+put('rate',speed.toFixed(1));put('total',e.tokens+' tokens');put('peak','Peak '+peak.toFixed(1));put('health','●  Connected · '+w.state+' circuit');
+put('model','SmolLM2 · 135M / CPU · '+e.weights.toUpperCase());
+put('drafts',e.draft_size?e.accepted+' / '+e.drafted:'Disabled');
+put('memory',e.kv_bytes/1048576+' MiB pool');put('pages',e.active_pages+' / '+e.capacity_pages);put('retained',e.idle_pages);
+el('pinned').style.width=e.active_pages*100/e.capacity_pages+'%';el('idle').style.width=e.idle_pages*100/e.capacity_pages+'%';
+put('hits',e.reused_tokens+' / '+e.prompt_tokens);put('evict',e.evictions);put('policy',g.policy);put('active',w.active+' / '+g.limit_per_worker);
+put('queues',[q.interactive,q.normal,q.batch].join(' / '));put('done',w.completed);put('errors',[w.failed+w.client_errors,g.rejected,g.queue_timeouts].join(' / '));
+const bins=Object.entries(e.decode_batch_sizes),n=bins.reduce((t,[,v])=>t+v,0);
+put('batch',n?(bins.reduce((t,[k,v])=>t+k*v,0)/n).toFixed(2):'—');
+}catch{put('health','Disconnected · retrying');previous=null}
+setTimeout(poll,500)}
+poll();
+el('test').onsubmit=async ev=>{
+ev.preventDefault();el('run').disabled=true;const start=performance.now();
+const count=Number(el('count').value),priority=el('priority').value;
+const body=JSON.stringify({model:'smollm2-135m',prompt:el('prompt').value,stream:true,options:{num_predict:64}});
+put('output','');put('log','Streaming the first response…');
+async function send(i){
+const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Inference-Priority':priority},body});
+if(!r.ok){const err=await r.json();throw Error(err.error?.message||err.error||r.status)}
+const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let saved='',complete=false;
+for(;;){const {done,value}=await reader.read();if(done)break;
+const lines=(saved+value).split('\n');saved=lines.pop();
+for(const line of lines){if(!line)continue;const msg=JSON.parse(line);if(i===0)el('output').textContent+=msg.response;complete=!!msg.done}}
+if(!complete)throw Error('Incomplete response')}
+try{const results=await Promise.allSettled(Array.from({length:count},(_,i)=>send(i)));
+const bad=results.filter(x=>x.status==='rejected');put('log',(count-bad.length)+' / '+count+' completed in '+Math.round(performance.now()-start)+' ms'+(bad.length?' · '+bad[0].reason.message:''))}
+finally{el('run').disabled=false}};
+</script>
+</html>

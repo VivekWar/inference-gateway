@@ -1,0 +1,9 @@
+trial,trace,policy,requests,worker0,worker1,hint_matches,prompt_tokens,reused_tokens,first_content_ms,latency_ms,total_s
+1,shared,least,24,12,12,0,5438,3456,21.62,92.09,2.632
+1,shared,affinity,24,12,12,20,5438,4224,20.84,91.35,2.442
+1,unique,least,24,12,12,0,5136,384,71.34,141.21,3.392
+1,unique,affinity,24,12,12,0,5136,384,71.51,141.45,3.426
+2,shared,affinity,24,12,12,20,5438,4224,20.75,91.19,2.402
+2,shared,least,24,12,12,0,5438,3456,22.01,92.71,2.629
+2,unique,affinity,24,12,12,0,5136,384,71.73,141.48,3.389
+2,unique,least,24,12,12,0,5136,384,72.65,142.67,3.505
